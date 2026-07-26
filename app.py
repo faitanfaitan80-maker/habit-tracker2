@@ -1,5 +1,5 @@
 """
-Habit Tracker — v1.2 Apple「ヘルスケア」風 概要UI（Supabase版）
+Habit Tracker — v1.4 Apple「ヘルスケア」風 概要UI（Supabase版）
 
 v1.1からの修正:
 1. アイコンの文字化け対策（_arrow_right が出る問題）
@@ -77,7 +77,14 @@ st.markdown(
       #MainMenu { visibility: hidden; }
       footer { display: none; }
       /* ヘッダーを消すとサイドバー（ログアウト）を開くボタンも消えるため透明化に留める */
-      header[data-testid="stHeader"] { background: transparent; height: 2.0rem; }
+      /* 透明なヘッダー帯がボタンのクリックを奪わないようにする。
+         サイドバーを開くボタンだけクリックを有効に戻す */
+      header[data-testid="stHeader"] {
+        background: transparent;
+        height: 2.0rem;
+        pointer-events: none;
+      }
+      header[data-testid="stHeader"] button { pointer-events: auto; }
 
       /* ==== Large Title ==== */
       h3 {
@@ -166,18 +173,25 @@ st.markdown(
         transform: rotate(90deg);
       }
 
-      /* ==== 上部ナビ（セグメントバー） ==== */
-      .st-key-nav { margin-bottom: 0.4rem; }
-      .st-key-nav div[data-baseweb="button-group"] { gap: 4px; }
-      .st-key-nav button {
+      /* ==== 上部ナビ（ピル型のボタン3つ） ==== */
+      .st-key-navbar {
+        background: transparent !important;
+        border: none !important;
+        padding: 0 !important;
+        margin-bottom: 0.5rem !important;
+      }
+      .st-key-navbar div[data-testid="stHorizontalBlock"] { gap: 0.4rem; }
+      .st-key-navbar button {
         border-radius: 16px !important;
         border: none !important;
         background: #1C1C1E !important;
-        padding: 5px 16px !important;
+        padding: 4px 0 !important;
+        min-height: 34px;
       }
-      .st-key-nav button p { font-size: 0.92rem; font-weight: 600; color: #8E8E93; }
-      .st-key-nav button[aria-checked="true"] { background: rgba(94,129,172,0.42) !important; }
-      .st-key-nav button[aria-checked="true"] p { color: #FFFFFF; }
+      .st-key-navbar button p { font-size: 0.92rem; font-weight: 600; color: #8E8E93; }
+      /* 選択中（type="primary"）のタブ */
+      .st-key-navbar button[kind="primary"] { background: rgba(94,129,172,0.45) !important; }
+      .st-key-navbar button[kind="primary"] p { color: #FFFFFF; }
 
       /* ==== その他 ==== */
       hr { border-color: #2A2A2C !important; }
@@ -245,7 +259,7 @@ def do_logout() -> None:
 
 if st.session_state.user is None:
     st.markdown("### Habit Tracker")
-    st.caption("毎日の習慣を、静かに積み上げる ｜ app v1.2")
+    st.caption("毎日の習慣を、静かに積み上げる ｜ app v1.4")
 
     tab_login, tab_signup = st.tabs(["ログイン", "新規登録"])
     with tab_login:
@@ -278,22 +292,40 @@ today_iso = today.isoformat()
 with st.sidebar:
     st.markdown(f"**{user_name}**")
     st.button("ログアウト", on_click=do_logout, width="stretch")
-    st.caption("app v1.2")
+    st.caption("app v1.4")
 
 # ============================================================
 # 6. 上部ナビゲーション（コンパクトなセグメントバー）
 #    画面下の固定バーは邪魔だったため廃止し、ここに集約
 # ============================================================
-nav = st.segmented_control(
-    "ナビゲーション",
-    ["概要", "記録", "設定"],
-    default=st.session_state.get("page", "概要"),
-    key="nav",
-    label_visibility="collapsed",
-)
-# 選択中のタブをもう一度押すと None になるため、直前のページを保持する
-page = nav or st.session_state.get("page", "概要")
-st.session_state["page"] = page
+# segmented_control に毎回 default= を渡すと、再実行のたびに選択が
+# 初期値へ戻されてしまう（タブが反応しない原因）。
+# ボタン + コールバックなら状態が確実に切り替わる。
+if "page" not in st.session_state:
+    st.session_state.page = "概要"
+
+
+def go_page(name: str) -> None:
+    st.session_state.page = name
+
+
+with st.container(key="navbar"):
+    nav_cols = st.columns(3)
+    for col, (nav_key, nav_label) in zip(
+        nav_cols,
+        [("nav_overview", "概要"), ("nav_records", "記録"), ("nav_settings", "設定")],
+    ):
+        col.button(
+            nav_label,
+            key=nav_key,
+            width="stretch",
+            # 選択中のタブだけ primary（アクセント色）で塗る
+            type="primary" if st.session_state.page == nav_label else "secondary",
+            on_click=go_page,
+            args=(nav_label,),
+        )
+
+page = st.session_state.page
 
 # ============================================================
 # 7. 共通データ
@@ -396,6 +428,24 @@ if page == "概要":
         done = len(checked_today)
         pct_today = round(done / len(habits) * 100)
 
+        # ================= 今日の習慣 =================
+        sec_head("今日の習慣")
+
+        def toggle_check(habit_id: int, key: str) -> None:
+            uid = st.session_state.user["id"]
+            db.set_check(uid, habit_id, db.today_jst().isoformat(), st.session_state[key])
+
+        with st.container(border=True, key="habit_list"):
+            for h in habits:
+                key = f"chk_{h['id']}"
+                # 毎回DBの値で上書きしてから描画する（DBを唯一の真実にする）
+                st.session_state[key] = h["id"] in checked_today
+                row_l, row_r = st.columns([0.8, 0.2], vertical_alignment="center")
+                row_l.checkbox(h["name"], key=key, on_change=toggle_check,
+                               args=(h["id"], key))
+                streak = streaks[h["id"]]
+                row_r.caption(f"{streak}日" if streak > 0 else "–")
+
         # ================= ピン留め =================
         sec_head("ピン留め")
 
@@ -427,24 +477,6 @@ if page == "概要":
             st.altair_chart(
                 bare(area_chart(line14, NEON["cyan"], "100,210,255")), width="stretch"
             )
-
-        # ================= 今日の習慣 =================
-        sec_head("今日の習慣")
-
-        def toggle_check(habit_id: int, key: str) -> None:
-            uid = st.session_state.user["id"]
-            db.set_check(uid, habit_id, db.today_jst().isoformat(), st.session_state[key])
-
-        with st.container(border=True, key="habit_list"):
-            for h in habits:
-                key = f"chk_{h['id']}"
-                # 毎回DBの値で上書きしてから描画する（DBを唯一の真実にする）
-                st.session_state[key] = h["id"] in checked_today
-                row_l, row_r = st.columns([0.8, 0.2], vertical_alignment="center")
-                row_l.checkbox(h["name"], key=key, on_change=toggle_check,
-                               args=(h["id"], key))
-                streak = streaks[h["id"]]
-                row_r.caption(f"{streak}日" if streak > 0 else "–")
 
         # ================= トレンド =================
         sec_head("トレンド")
