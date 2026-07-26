@@ -1,13 +1,13 @@
 """
-Habit Tracker — v1.1 Apple「ヘルスケア」風 概要UI（Supabase版）
+Habit Tracker — v1.2 Apple「ヘルスケア」風 概要UI（Supabase版）
 
-画面構造（ヘルスケアアプリの「概要」を再現）:
-- Large Title「概要」 + ピン留め（大きな数値＋単位＋ミニグラフのカード）
-- 今日の習慣（Inset Groupedのチェックリスト）
-- トレンド（軸・グリッドなしの折れ線＋平均基準線）
-- ハイライト（最新ジャーナル / 今週のトップ習慣）
-- 画面下部にすりガラスのフローティング・タブバー（概要 / 記録 / 設定）
-  ※飾りではなく本物のナビゲーション（st.radioをCSSでiOS風に変換）
+v1.1からの修正:
+1. アイコンの文字化け対策（_arrow_right が出る問題）
+   → Streamlitのアイコンフォントが読めない環境でも崩れないよう、
+     expanderの標準アイコンを隠し、CSSで自前のシェブロン「›」を描画
+2. 画面下の固定ナビをやめ、上部のコンパクトなセグメントバーに変更
+3. 設定ページを「習慣ごとに開いて編集」する形式に刷新（選択の手間をなくす）
+4. ピン留めの図を刷新（アクティビティリング / グラデーションのエリアチャート）
 
 起動方法:
     streamlit run app.py
@@ -34,12 +34,12 @@ st.set_page_config(
 
 ACCENT = "#5E81AC"
 
-# ヘルスケア風ネオンアクセント（項目ごとに1色ずつ割り当てる）
+# ヘルスケア風ネオンアクセント（項目ごとに1色ずつ）
 NEON = {
     "orange": "#FF9F0A",   # 今日の達成
     "cyan":   "#64D2FF",   # ストリーク
     "pink":   "#FF375F",   # トレンド
-    "green":  "#30D158",   # ハイライト（トップ習慣）
+    "green":  "#30D158",   # ハイライト
 }
 
 CATEGORY_COLORS = {
@@ -51,12 +51,12 @@ CATEGORY_COLORS = {
 }
 
 # ============================================================
-# 2. カスタムCSS（ヘルスケア風のルック＆フィール）
+# 2. カスタムCSS
 # ============================================================
 st.markdown(
     """
     <style>
-      /* ==== iOSフォントスタック（コード表示だけは等幅を維持） ==== */
+      /* ==== iOSフォントスタック（コード表示だけ等幅を維持） ==== */
       html, body, .stApp, .stApp * {
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text",
                      "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -65,19 +65,18 @@ st.markdown(
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
       }
 
-      /* ==== 余白: 上は限界まで削り、下はタブバーの分だけ空ける ==== */
+      /* ==== 余白 ==== */
       .block-container {
         max-width: 640px;
         padding-top: 0.5rem;
-        padding-bottom: 6.5rem;   /* フローティングタブバーと重ならないように */
+        padding-bottom: 3rem;
         padding-left: 1.1rem;
         padding-right: 1.1rem;
       }
       div[data-testid="stToolbar"] { display: none; }
       #MainMenu { visibility: hidden; }
       footer { display: none; }
-      /* ヘッダー自体を消すとサイドバー(ログアウト)を開くボタンも消えるため
-         透明化＋高さ圧縮に留める */
+      /* ヘッダーを消すとサイドバー（ログアウト）を開くボタンも消えるため透明化に留める */
       header[data-testid="stHeader"] { background: transparent; height: 2.0rem; }
 
       /* ==== Large Title ==== */
@@ -89,7 +88,7 @@ st.markdown(
       }
       [data-testid="stCaptionContainer"] p { color: #8E8E93; }
 
-      /* ==== セクション見出し（ピン留め / トレンド / ハイライト） ==== */
+      /* ==== セクション見出し ==== */
       .sec-head {
         font-size: 1.02rem;
         font-weight: 700;
@@ -98,7 +97,7 @@ st.markdown(
         letter-spacing: 0.01em;
       }
 
-      /* ==== カード（Inset Grouped）: すべての border=True コンテナ ==== */
+      /* ==== カード（Inset Grouped） ==== */
       div[data-testid="stVerticalBlockBorderWrapper"] {
         background: #1C1C1E;
         border: none;
@@ -107,89 +106,78 @@ st.markdown(
         margin-bottom: 0.6rem;
       }
 
-      /* ==== ピン留めカードの大きな数値タイポグラフィ ==== */
+      /* ==== 大きな数値タイポグラフィ ==== */
       .stat-label { font-size: 0.82rem; font-weight: 600; margin-bottom: 2px; }
       .stat-num {
-        font-size: 2.5rem;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        color: #FFFFFF;
-        line-height: 1.05;
+        font-size: 2.5rem; font-weight: 800; letter-spacing: -0.03em;
+        color: #FFFFFF; line-height: 1.05;
       }
       .stat-unit { font-size: 1.0rem; font-weight: 600; color: #8E8E93; margin-left: 4px; }
       .stat-sub { font-size: 0.85rem; color: #8E8E93; margin-top: 2px; }
       .hl-date { font-size: 0.8rem; color: #8E8E93; margin-bottom: 4px; }
       .hl-text { font-size: 0.98rem; color: #F2F2F7; line-height: 1.55; }
 
-      /* ==== 今日の習慣リストだけ: 行を詰めてiOS流セパレータを引く ==== */
+      /* ==== 今日の習慣リスト: iOS流セパレータ ==== */
       .st-key-habit_list { padding: 0.25rem 1.1rem; }
       .st-key-habit_list div[data-testid="stVerticalBlock"] { gap: 0; }
       .st-key-habit_list div[data-testid="stHorizontalBlock"] {
-        position: relative;
-        padding: 0.55rem 0;
+        position: relative; padding: 0.55rem 0;
       }
       .st-key-habit_list div[data-testid="stHorizontalBlock"]::after {
-        content: "";
-        position: absolute;
-        left: 2.2rem;               /* 左に余白を残した極細セパレータ（iOS流） */
-        right: 0;
-        bottom: 0;
-        height: 1px;
-        background: #38383A;
+        content: ""; position: absolute; left: 2.2rem; right: 0; bottom: 0;
+        height: 1px; background: #38383A;
       }
-      .st-key-habit_list div[data-testid="stHorizontalBlock"]:last-child::after {
-        display: none;              /* 最終行とカード端には線を出さない */
-      }
+      .st-key-habit_list div[data-testid="stHorizontalBlock"]:last-child::after { display: none; }
 
       /* ==== チェックボックスを円形に ==== */
       label[data-baseweb="checkbox"] span:first-of-type {
-        border-radius: 50% !important;
-        width: 1.35rem;
-        height: 1.35rem;
+        border-radius: 50% !important; width: 1.35rem; height: 1.35rem;
       }
       .stCheckbox p { font-size: 1.0rem; }
 
-      /* ==== Expander（記録ページ）: 枠線なしのカード型メニュー ==== */
+      /* ==== Expander ====
+         アイコンフォントが読み込めない環境では標準アイコンが
+         「_arrow_right」等の文字として出てしまうため、完全に隠して
+         CSSで自前のシェブロンを描く（文字化け対策） */
       div[data-testid="stExpander"] { margin-bottom: 0.5rem; }
       div[data-testid="stExpander"] details {
-        background: #1C1C1E;
-        border: none !important;
-        border-radius: 16px;
+        background: #1C1C1E; border: none !important; border-radius: 16px;
       }
-      div[data-testid="stExpander"] summary { display: flex; align-items: center; padding: 0.85rem 1.1rem; }
-      div[data-testid="stExpander"] summary p { font-weight: 600; font-size: 0.98rem; }
-      div[data-testid="stExpander"] summary svg { margin-left: auto; color: #8E8E93 !important; }
+      div[data-testid="stExpander"] summary {
+        display: flex; align-items: center; padding: 0.85rem 1.1rem;
+      }
+      div[data-testid="stExpander"] summary p {
+        font-weight: 600; font-size: 0.98rem; margin: 0;
+      }
+      div[data-testid="stExpander"] summary svg,
+      div[data-testid="stExpander"] summary span[data-testid="stIconMaterial"],
+      div[data-testid="stExpander"] summary [data-testid="stExpanderToggleIcon"] {
+        display: none !important;
+      }
+      div[data-testid="stExpander"] summary::after {
+        content: "›";
+        margin-left: auto;
+        color: #8E8E93;
+        font-size: 1.5rem;
+        line-height: 1;
+        transition: transform 0.2s;
+      }
+      div[data-testid="stExpander"] details[open] summary::after {
+        transform: rotate(90deg);
+      }
 
-      /* ==== フローティング・ボトムタブバー（すりガラス） ====
-             key="bottom_nav" の st.radio を丸ごとiOSタブバーに変換する */
-      .st-key-bottom_nav {
-        position: fixed;
-        bottom: 14px;
-        left: 50%;
-        transform: translateX(-50%);
-        z-index: 9999;
-        background: rgba(28, 28, 30, 0.72);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        border-radius: 26px;
-        padding: 6px 10px;
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      /* ==== 上部ナビ（セグメントバー） ==== */
+      .st-key-nav { margin-bottom: 0.4rem; }
+      .st-key-nav div[data-baseweb="button-group"] { gap: 4px; }
+      .st-key-nav button {
+        border-radius: 16px !important;
+        border: none !important;
+        background: #1C1C1E !important;
+        padding: 5px 16px !important;
       }
-      .st-key-bottom_nav div[role="radiogroup"] {
-        flex-direction: row;
-        gap: 0.35rem;
-      }
-      .st-key-bottom_nav label {
-        padding: 7px 16px;
-        border-radius: 18px;
-        margin: 0 !important;
-        transition: background 0.15s;
-      }
-      .st-key-bottom_nav label > div:first-child { display: none; }  /* ラジオの丸を消す */
-      .st-key-bottom_nav label p { color: #8E8E93; font-size: 0.92rem; font-weight: 600; }
-      .st-key-bottom_nav label:has(input:checked) { background: rgba(94, 129, 172, 0.38); }
-      .st-key-bottom_nav label:has(input:checked) p { color: #FFFFFF; }
+      .st-key-nav button p { font-size: 0.92rem; font-weight: 600; color: #8E8E93; }
+      .st-key-nav button[aria-checked="true"] { background: rgba(94,129,172,0.42) !important; }
+      .st-key-nav button[aria-checked="true"] p { color: #FFFFFF; }
 
       /* ==== その他 ==== */
       hr { border-color: #2A2A2C !important; }
@@ -212,7 +200,7 @@ if flash_msg := st.session_state.pop("flash", None):
     st.toast(flash_msg)
 
 # ============================================================
-# 4. ログインゲート（コールバック方式）
+# 4. ログインゲート
 # ============================================================
 if "user" not in st.session_state:
     st.session_state.user = None
@@ -257,7 +245,7 @@ def do_logout() -> None:
 
 if st.session_state.user is None:
     st.markdown("### Habit Tracker")
-    st.caption("毎日の習慣を、静かに積み上げる ｜ app v1.1")
+    st.caption("毎日の習慣を、静かに積み上げる ｜ app v1.2")
 
     tab_login, tab_signup = st.tabs(["ログイン", "新規登録"])
     with tab_login:
@@ -285,18 +273,30 @@ today = db.today_jst()
 today_iso = today.isoformat()
 
 # ============================================================
-# 5. サイドバー（ユーザー名とログアウトのみ。ナビは画面下のタブバー）
+# 5. サイドバー（ユーザー名とログアウトのみ）
 # ============================================================
 with st.sidebar:
     st.markdown(f"**{user_name}**")
     st.button("ログアウト", on_click=do_logout, width="stretch")
-    st.caption("app v1.1")
-
-# 現在のページ（タブバーは画面の最後に描画するが、値はここで先に読む）
-page = st.session_state.get("bottom_nav") or "概要"
+    st.caption("app v1.2")
 
 # ============================================================
-# 6. 共通データ
+# 6. 上部ナビゲーション（コンパクトなセグメントバー）
+#    画面下の固定バーは邪魔だったため廃止し、ここに集約
+# ============================================================
+nav = st.segmented_control(
+    "ナビゲーション",
+    ["概要", "記録", "設定"],
+    default=st.session_state.get("page", "概要"),
+    key="nav",
+    label_visibility="collapsed",
+)
+# 選択中のタブをもう一度押すと None になるため、直前のページを保持する
+page = nav or st.session_state.get("page", "概要")
+st.session_state["page"] = page
+
+# ============================================================
+# 7. 共通データ
 # ============================================================
 habits = db.get_habits(user_id)
 dates_by_habit = db.get_check_dates_by_habit(user_id)
@@ -307,8 +307,8 @@ streaks = {
 id_to_name = {h["id"]: h["name"] for h in habits}
 
 
-def bare(chart: alt.Chart | alt.LayerChart):
-    """ヘルスケア風: 軸・グリッド・外枠を全て消し、背景を透明にするヘルパー"""
+def bare(chart):
+    """軸・グリッド・外枠を消し、背景を透明にするヘルパー"""
     return chart.configure_view(strokeWidth=0).configure(background="transparent")
 
 
@@ -317,7 +317,6 @@ def sec_head(text: str) -> None:
 
 
 def big_stat(label: str, color: str, number: str, unit: str, sub: str) -> None:
-    """左側の「大きな数値＋単位＋サブテキスト」ブロック"""
     st.markdown(
         f'<div class="stat-label" style="color:{color}">{label}</div>'
         f'<div class="stat-num">{number}<span class="stat-unit">{unit}</span></div>'
@@ -326,17 +325,66 @@ def big_stat(label: str, color: str, number: str, unit: str, sub: str) -> None:
     )
 
 
+def ring_chart(pct: float, center: str, color: str):
+    """アクティビティリング（達成分だけ色を塗る円弧 + 中央のテキスト）"""
+    data = pd.DataFrame(
+        {"part": ["done", "rest"], "v": [pct, max(100 - pct, 0)], "o": [0, 1]}
+    )
+    arc = (
+        alt.Chart(data)
+        .mark_arc(innerRadius=38, outerRadius=52, cornerRadius=7)
+        .encode(
+            theta=alt.Theta("v:Q", stack=True),
+            order=alt.Order("o:Q"),
+            color=alt.Color(
+                "part:N",
+                scale=alt.Scale(domain=["done", "rest"], range=[color, "#3A3A3C"]),
+                legend=None,
+            ),
+        )
+    )
+    label = (
+        alt.Chart(pd.DataFrame({"t": [center]}))
+        .mark_text(color="#FFFFFF", fontSize=15, fontWeight=700)
+        .encode(text="t:N")
+    )
+    return bare(alt.layer(arc, label).properties(height=118))
+
+
+def area_chart(df: pd.DataFrame, color: str, rgba: str, height: int = 110):
+    """下に向かって薄くなるグラデーション付きのエリアチャート"""
+    return (
+        alt.Chart(df)
+        .mark_area(
+            interpolate="monotone",
+            line={"color": color, "strokeWidth": 2.5},
+            color=alt.Gradient(
+                gradient="linear",
+                stops=[
+                    alt.GradientStop(color=f"rgba({rgba},0.02)", offset=0),
+                    alt.GradientStop(color=f"rgba({rgba},0.45)", offset=1),
+                ],
+                x1=1, x2=1, y1=1, y2=0,
+            ),
+        )
+        .encode(
+            x=alt.X("date:T", axis=None),
+            y=alt.Y("pct:Q", scale=alt.Scale(domain=[0, 100]), axis=None),
+        )
+        .properties(height=height)
+    )
+
+
 # ============================================================
-# 7. 概要ページ（ヘルスケアの「概要」画面）
+# 8. 概要ページ
 # ============================================================
 if page == "概要":
     st.subheader("概要")
     st.caption(f"{today:%Y年%m月%d日}（{DAYS_JP[today.weekday()]}）")
 
     if not habits:
-        st.info("習慣がまだありません。下の「設定」タブから追加してください。")
+        st.info("習慣がまだありません。「設定」タブから追加してください。")
     else:
-        # ---- 今週のデータ（今日を含む週・DBから直接集計） ----
         wk_start = today - datetime.timedelta(days=today.weekday())
         wk_iso = [(wk_start + datetime.timedelta(days=i)).isoformat() for i in range(7)]
         wk_rows = db.get_checks_between(user_id, wk_iso[0], wk_iso[-1])
@@ -351,72 +399,43 @@ if page == "概要":
         # ================= ピン留め =================
         sec_head("ピン留め")
 
-        # --- カード1: 今日の達成（大きな% + 今週のミニ棒グラフ） ---
+        # --- 今日の達成: 大きな% + アクティビティリング ---
         with st.container(border=True):
-            col_l, col_r = st.columns([0.45, 0.55], vertical_alignment="center")
+            col_l, col_r = st.columns([0.52, 0.48], vertical_alignment="center")
             with col_l:
                 big_stat("今日の達成", NEON["orange"], str(pct_today), "%",
                          f"{done} / {len(habits)} 完了")
             with col_r:
-                mini = pd.DataFrame(
-                    {
-                        "iso": wk_iso,
-                        "day": [DAYS_JP[i] for i in range(7)],
-                        "pct": [wk_count[i] / len(habits) * 100 for i in wk_iso],
-                    }
+                st.altair_chart(
+                    ring_chart(pct_today, f"{done}/{len(habits)}", NEON["orange"]),
+                    width="stretch",
                 )
-                bars = (
-                    alt.Chart(mini)
-                    .mark_bar(cornerRadius=3, size=14)
-                    .encode(
-                        x=alt.X("iso:O", sort=wk_iso, axis=None),
-                        y=alt.Y("pct:Q", scale=alt.Scale(domain=[0, 100]), axis=None),
-                        color=alt.condition(
-                            alt.datum.iso == today_iso,      # 今日だけアクセント色
-                            alt.value(NEON["orange"]),
-                            alt.value("#3A3A3C"),
-                        ),
-                    )
-                    .properties(height=84)
-                )
-                st.altair_chart(bare(bars), width="stretch")
 
-        # --- カード2: ストリーク（最長継続 + 直近14日のミニライン） ---
+        # --- ストリーク: 大きな日数 + 直近14日のエリアチャート ---
         best_id = max(streaks, key=streaks.get)
         best_days = streaks[best_id]
         with st.container(border=True):
-            col_l, col_r = st.columns([0.45, 0.55], vertical_alignment="center")
-            with col_l:
-                big_stat("ストリーク", NEON["cyan"], str(best_days), "日連続",
-                         id_to_name[best_id] if best_days > 0 else "今日から始めよう")
-            with col_r:
-                s14 = today - datetime.timedelta(days=13)
-                cnt14 = db.get_daily_counts(user_id, s14.isoformat(), today_iso)
-                line14 = pd.DataFrame({"date": pd.date_range(s14, today)})
-                line14["pct"] = (
-                    line14["date"].dt.strftime("%Y-%m-%d").map(cnt14).fillna(0)
-                    / len(habits) * 100
-                ).clip(upper=100)
-                spark = (
-                    alt.Chart(line14)
-                    .mark_line(interpolate="monotone", strokeWidth=2.5,
-                               color=NEON["cyan"])
-                    .encode(
-                        x=alt.X("date:T", axis=None),
-                        y=alt.Y("pct:Q", scale=alt.Scale(domain=[0, 100]), axis=None),
-                    )
-                    .properties(height=84)
-                )
-                st.altair_chart(bare(spark), width="stretch")
+            big_stat("ストリーク", NEON["cyan"], str(best_days), "日連続",
+                     id_to_name[best_id] if best_days > 0 else "今日から始めよう")
+            s14 = today - datetime.timedelta(days=13)
+            cnt14 = db.get_daily_counts(user_id, s14.isoformat(), today_iso)
+            line14 = pd.DataFrame({"date": pd.date_range(s14, today)})
+            line14["pct"] = (
+                line14["date"].dt.strftime("%Y-%m-%d").map(cnt14).fillna(0)
+                / len(habits) * 100
+            ).clip(upper=100)
+            st.altair_chart(
+                bare(area_chart(line14, NEON["cyan"], "100,210,255")), width="stretch"
+            )
 
-        # ================= 今日の習慣（チェックリスト） =================
+        # ================= 今日の習慣 =================
         sec_head("今日の習慣")
 
         def toggle_check(habit_id: int, key: str) -> None:
             uid = st.session_state.user["id"]
             db.set_check(uid, habit_id, db.today_jst().isoformat(), st.session_state[key])
 
-        with st.container(border=True, key="habit_list"):  # 1枚のInset Groupedカード
+        with st.container(border=True, key="habit_list"):
             for h in habits:
                 key = f"chk_{h['id']}"
                 # 毎回DBの値で上書きしてから描画する（DBを唯一の真実にする）
@@ -440,29 +459,25 @@ if page == "概要":
             avg = trend["pct"].mean()
 
             big_stat("達成率・過去4週間", NEON["pink"], f"{avg:.0f}", "%",
-                     "平均（太い線が平均値）")
-            line = (
-                alt.Chart(trend)
-                .mark_line(interpolate="monotone", strokeWidth=2.5, color=NEON["pink"])
-                .encode(
-                    x=alt.X("date:T", axis=None),
-                    y=alt.Y("pct:Q", scale=alt.Scale(domain=[0, 100]), axis=None),
-                )
-            )
+                     "横の太い線が平均値")
             avg_rule = (
                 alt.Chart(pd.DataFrame({"y": [avg]}))
-                .mark_rule(strokeWidth=3, color="#EBEBF5", opacity=0.55)
+                .mark_rule(strokeWidth=3, color="#EBEBF5", opacity=0.5)
                 .encode(y=alt.Y("y:Q", scale=alt.Scale(domain=[0, 100]), axis=None))
             )
             st.altair_chart(
-                bare(alt.layer(line, avg_rule).properties(height=150)),
+                bare(
+                    alt.layer(
+                        area_chart(trend, NEON["pink"], "255,55,95", height=150),
+                        avg_rule,
+                    )
+                ),
                 width="stretch",
             )
 
         # ================= ハイライト =================
         sec_head("ハイライト")
 
-        # --- 最新のジャーナル ---
         j7 = db.get_journals_between(
             user_id, (today - datetime.timedelta(days=6)).isoformat(), today_iso
         )
@@ -484,7 +499,6 @@ if page == "概要":
                     unsafe_allow_html=True,
                 )
 
-        # --- 今週のトップ習慣 ---
         wk_actual = {h["id"]: 0 for h in habits}
         for r in wk_rows:
             if r["habit_id"] in wk_actual:
@@ -499,7 +513,7 @@ if page == "概要":
                      top["name"])
 
 # ============================================================
-# 8. 記録ページ（週の表・統計・ジャーナル・週間レポート）
+# 9. 記録ページ
 # ============================================================
 elif page == "記録":
     st.subheader("記録")
@@ -541,16 +555,15 @@ elif page == "記録":
 
         journals = db.get_journals_between(user_id, week_iso[0], week_iso[-1])
 
-        # ---- 今週の記録 ----
         with st.expander("今週の記録"):
             st.caption(
                 f"{week_start:%Y/%m/%d}（月）〜 {week_dates[-1]:%m/%d}（日）"
-                " ｜ セルをクリックすると保存されます"
+                " ｜ セルをタップすると保存されます"
             )
             b1, b2, b3 = st.columns(3)
-            b1.button("◀ 前の週", on_click=move_week, args=(-1,), width="stretch")
+            b1.button("前の週", on_click=move_week, args=(-1,), width="stretch")
             b2.button("今週", on_click=go_this_week, width="stretch")
-            b3.button("次の週 ▶", on_click=move_week, args=(1,), width="stretch")
+            b3.button("次の週", on_click=move_week, args=(1,), width="stretch")
 
             edited_df = st.data_editor(
                 base_df,
@@ -588,7 +601,6 @@ elif page == "記録":
             }
         )
 
-        # ---- 統計 ----
         with st.expander("統計"):
             m1, m2 = st.columns(2)
             if st.session_state.week_offset == 0:
@@ -740,7 +752,6 @@ elif page == "記録":
                 )
                 st.altair_chart(donut, width="stretch")
 
-        # ---- ジャーナル ----
         with st.expander("ジャーナル"):
 
             def day_label(iso: str) -> str:
@@ -764,7 +775,6 @@ elif page == "記録":
                 st.session_state["flash"] = "メモを保存しました"
                 st.rerun()
 
-        # ---- 週間レポート ----
         with st.expander("週間レポート"):
             st.caption("右上のコピーアイコンでそのままnote等に貼り付けられます")
             report_md = report.build_weekly_report(
@@ -780,100 +790,82 @@ elif page == "記録":
             )
 
 # ============================================================
-# 9. 設定ページ（習慣の追加・編集・アーカイブ・削除・復元）
+# 10. 設定ページ
+#     習慣ごとにカードを開いてその場で編集する形式（選択の手間なし）
 # ============================================================
 else:
     st.subheader("設定")
-    st.caption("習慣の追加・編集・アーカイブ・削除")
+    st.caption("習慣をタップして編集・削除。下から新しい習慣を追加できます")
 
-    if habits:
-        habit_names = [h["name"] for h in habits]
-        target_name = st.selectbox(
-            "対象の習慣", habit_names, key=f"mgmt_target_{user_id}"
-        )
-        target = next(h for h in habits if h["name"] == target_name)
-        tid = target["id"]
+    if not habits:
+        st.info("表示中の習慣がありません。下のフォームから追加してください。")
 
-        with st.form(f"edit_form_{tid}"):
-            st.markdown("**編集**")
-            edit_name = st.text_input("習慣の名前", value=target["name"], key=f"e_name_{tid}")
-            cat_index = (
-                db.CATEGORIES.index(target["category"])
-                if target["category"] in db.CATEGORIES
-                else len(db.CATEGORIES) - 1
+    for h in habits:
+        hid = h["id"]
+        # 見出しに現状（カテゴリ・目標）を出しておくと、開かなくても把握できる
+        with st.expander(f"{h['name']}　　{h['category']} ・ 週{h['goal_per_week']}回"):
+            with st.form(f"edit_form_{hid}"):
+                edit_name = st.text_input("名前", value=h["name"], key=f"e_name_{hid}")
+                c1, c2 = st.columns(2)
+                cat_index = (
+                    db.CATEGORIES.index(h["category"])
+                    if h["category"] in db.CATEGORIES
+                    else len(db.CATEGORIES) - 1
+                )
+                edit_cat = c1.selectbox(
+                    "カテゴリ", db.CATEGORIES, index=cat_index, key=f"e_cat_{hid}"
+                )
+                edit_goal = c2.number_input(
+                    "週の目標回数", min_value=1, max_value=7,
+                    value=int(h["goal_per_week"]), key=f"e_goal_{hid}",
+                )
+                if st.form_submit_button("保存", width="stretch"):
+                    if not edit_name.strip():
+                        st.warning("名前を入力してください")
+                    elif db.update_habit(user_id, hid, edit_name, edit_cat, int(edit_goal)):
+                        st.session_state["flash"] = "変更を保存しました"
+                        st.rerun()
+                    else:
+                        st.warning("同じ名前の習慣がすでに登録されています")
+
+            d1, d2 = st.columns(2)
+            if d1.button(
+                "アーカイブ", key=f"arc_{hid}", width="stretch",
+                help="画面から隠すだけで、過去のチェック記録は残ります。あとで復元できます",
+            ):
+                db.archive_habit(user_id, hid)
+                st.session_state["flash"] = f"「{h['name']}」をアーカイブしました"
+                st.rerun()
+            confirmed = d2.checkbox("完全に削除する", key=f"confirm_del_{user_id}_{hid}")
+            if d2.button("削除", key=f"del_{hid}", width="stretch", disabled=not confirmed):
+                db.delete_habit(user_id, hid)
+                st.session_state["flash"] = f"「{h['name']}」を削除しました"
+                st.rerun()
+
+    with st.expander("新しい習慣を追加"):
+        with st.form("add_habit_form", clear_on_submit=True):
+            new_name = st.text_input("名前", placeholder="例: 読書 30分", key="add_name")
+            a1, a2 = st.columns(2)
+            new_cat = a1.selectbox("カテゴリ", db.CATEGORIES, key="add_cat")
+            new_goal = a2.number_input(
+                "週の目標回数", min_value=1, max_value=7, value=5, key="add_goal"
             )
-            edit_cat = st.selectbox("カテゴリ", db.CATEGORIES, index=cat_index, key=f"e_cat_{tid}")
-            edit_goal = st.number_input(
-                "週の目標回数", min_value=1, max_value=7,
-                value=int(target["goal_per_week"]), key=f"e_goal_{tid}",
-            )
-            if st.form_submit_button("変更を保存"):
-                if not edit_name.strip():
-                    st.warning("習慣の名前を入力してください")
-                elif db.update_habit(user_id, tid, edit_name, edit_cat, int(edit_goal)):
-                    st.session_state["flash"] = "変更を保存しました"
+            if st.form_submit_button("追加する", width="stretch"):
+                if not new_name.strip():
+                    st.warning("名前を入力してください")
+                elif db.add_habit(user_id, new_name, int(new_goal), new_cat):
+                    st.session_state["flash"] = f"「{new_name.strip()}」を追加しました"
                     st.rerun()
                 else:
                     st.warning("同じ名前の習慣がすでに登録されています")
 
-        st.markdown("**削除**")
-        del_left, del_right = st.columns(2)
-        with del_left:
-            if st.button(
-                "アーカイブ（非表示にする）", width="stretch",
-                help="画面から隠すだけで、過去のチェック記録は保持されます。あとで復元できます",
-            ):
-                db.archive_habit(user_id, tid)
-                st.session_state["flash"] = f"「{target_name}」をアーカイブしました"
-                st.rerun()
-        with del_right:
-            confirmed = st.checkbox(
-                "チェック記録ごと完全に削除する（復元不可）",
-                key=f"confirm_del_{user_id}_{tid}",
-            )
-            if st.button("完全に削除", width="stretch", disabled=not confirmed):
-                db.delete_habit(user_id, tid)
-                st.session_state["flash"] = f"「{target_name}」を完全に削除しました"
-                st.rerun()
-    else:
-        st.info("表示中の習慣がありません。下のフォームから追加してください。")
-
     archived = db.get_archived_habits(user_id)
     if archived:
-        st.divider()
-        st.markdown("**アーカイブ済みの復元**")
-        archived_map = {a["name"]: a["id"] for a in archived}
-        restore_name = st.selectbox(
-            "復元する習慣", list(archived_map), key=f"restore_target_{user_id}"
-        )
-        if st.button("復元する"):
-            db.restore_habit(user_id, archived_map[restore_name])
-            st.session_state["flash"] = f"「{restore_name}」を復元しました"
-            st.rerun()
-
-    st.divider()
-    with st.form("add_habit_form", clear_on_submit=True):
-        st.markdown("**新しい習慣を追加**")
-        new_name = st.text_input("習慣の名前", placeholder="例: 読書 30分", key="add_name")
-        new_cat = st.selectbox("カテゴリ", db.CATEGORIES, key="add_cat")
-        new_goal = st.number_input("週の目標回数", min_value=1, max_value=7, value=5, key="add_goal")
-        if st.form_submit_button("追加する"):
-            if not new_name.strip():
-                st.warning("習慣の名前を入力してください")
-            elif db.add_habit(user_id, new_name, int(new_goal), new_cat):
-                st.session_state["flash"] = f"「{new_name.strip()}」を追加しました"
-                st.rerun()
-            else:
-                st.warning("同じ名前の習慣がすでに登録されています")
-
-# ============================================================
-# 10. フローティング・ボトムタブバー（全ページ共通・最後に描画）
-#     st.radio を上のCSSがすりガラスのiOSタブバーに変換する
-# ============================================================
-st.radio(
-    "ナビゲーション",
-    ["概要", "記録", "設定"],
-    key="bottom_nav",
-    horizontal=True,
-    label_visibility="collapsed",
-)
+        with st.expander(f"アーカイブ済み（{len(archived)}件）"):
+            for a in archived:
+                r1, r2 = st.columns([0.7, 0.3], vertical_alignment="center")
+                r1.write(a["name"])
+                if r2.button("復元", key=f"res_{a['id']}", width="stretch"):
+                    db.restore_habit(user_id, a["id"])
+                    st.session_state["flash"] = f"「{a['name']}」を復元しました"
+                    st.rerun()
