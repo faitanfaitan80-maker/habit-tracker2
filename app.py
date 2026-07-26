@@ -800,7 +800,7 @@ elif page == "記録":
                 value=journals.get(sel_iso, ""),
                 key=f"journal_{user_id}_{sel_iso}",
                 height=100,
-                placeholder="例: 今日は良いリリックが書けた",
+                placeholder="例:今日はいい一日だった",
             )
             if st.button("メモを保存", key=f"save_{user_id}_{sel_iso}"):
                 db.set_journal(user_id, sel_iso, memo)
